@@ -1,0 +1,153 @@
+---
+title: "Prototype: Functional Data Analysis for Continuous Cost-Effectiveness"
+author: "Research Proposal Prototype"
+format: 
+  html:
+    code-fold: show
+toc: true
+editor: visual
+---
+  
+## 1. Vision and Objective
+  
+The objective of this prototype is to demonstrate a rigorous mathematical method for representing **all strategies** of multiple continuous interventions in a Cost-Effectiveness Analysis (CEA). 
+
+[cite_start]Current methods often rely on discrete points (e.g., specific trial arms), meaning the "best strategy is very likely not included in the set of evaluated strategies"[cite: 33]. [cite_start]By applying **Functional Data Analysis (FDA)**, we can smooth these discrete points into a continuous surface, allowing us to identify the optimal strategy and the precise decision boundary where an intervention becomes non-cost-effective[.
+
+## 2. Mathematical Framework
+
+### 2.1 The Strategy Space
+Let $s$ be a multidimensional strategy vector (e.g., $s = (\text{dose}, \text{time})$). We define the effectiveness $E(s)$ and cost $C(s)$ as continuous functions over the domain of $s$:
+  
+$$
+s \in \mathbb{R}^d, \quad E: \mathbb{R}^d \rightarrow \mathbb{R}, \quad C: \mathbb{R}^d \rightarrow \mathbb{R}
+$$
+  
+### 2.2 Basis Expansion (FDA)
+  [cite_start]To estimate these functions from discrete, noisy trial data, we employ basis function expansion (e.g., B-splines or Tensor Product Splines)[cite: 54]. For a 2D strategy (Dose $d$ and Time $t$), the function $f$ (representing either Cost or Effect) is approximated as:
+  
+$$
+f(d, t) \approx \sum_{i=1}^{K_d} \sum_{j=1}^{K_t} \beta_{ij} \phi_i(d) \psi_j(t)
+$$
+  
+Where:
+* $\phi_i(d)$ and $\psi_j(t)$ are the basis functions (e.g., splines) for dose and time.
+* $\beta_{ij}$ are the coefficients estimated via penalized regression (smoothing).
+
+### 2.3 Net Monetary Benefit (NMB)
+We seek to maximize the Net Monetary Benefit. [cite_start]Given a Willingness-to-Pay threshold $\lambda$ (WTP)[cite: 25], the NMB surface is defined as:
+  
+$$
+\text{NMB}(d, t) = \lambda \cdot E(d, t) - C(d, t)
+$$
+  
+The **optimal strategy** $s^*$ is the point that maximizes this surface:
+  
+$$
+s^* = \underset{d, t}{\text{argmax}} \left( \text{NMB}(d, t) \right)
+$$
+  
+The **decision boundary** (tipping point) is the contour where the intervention is no longer cost-effective:
+  
+$$
+\text{NMB}(d, t) = 0
+$$
+  
+## 3. Prototype Implementation (R)
+  
+The following code simulates a 2D trial (varying Dose and Time), fits the FDA surfaces using Tensor Product Splines (`te` in `mgcv`), and visualizes the NMB heatmap.
+
+```{r}
+#| label: setup
+#| message: false
+#| warning: false
+
+library(ggplot2)
+library(mgcv)   # For Tensor Product Splines (2D Smoothing)
+library(viridis) # For color accessibility
+
+# ---------------------------------------------------------
+# STEP 1: Simulate 2D Trial Data (Time & Dose)
+# ---------------------------------------------------------
+set.seed(101)
+n_obs <- 300
+
+# Randomly assign patients to different Doses and Times
+# Dose: 0 to 100 mg; Time: 0 to 52 weeks
+dose <- runif(n_obs, 0, 100)
+time <- runif(n_obs, 0, 52)
+
+# Define "True" Underlying Surfaces
+# Effectiveness: Increases with Dose and Time, but saturates (diminishing returns)
+true_effect <- 5 * (1 - exp(-0.02 * dose)) * (1 - exp(-0.05 * time))
+
+# Cost: Increases linearly with Time, but quadratically with Dose
+true_cost <- (2 * time) + (0.05 * dose^2) + (0.1 * time * dose)
+
+# Add noise (measurement error/uncertainty)
+obs_effect <- true_effect + rnorm(n_obs, sd = 0.5)
+obs_cost   <- true_cost + rnorm(n_obs, sd = 10)
+
+trial_data <- data.frame(dose, time, obs_effect, obs_cost)
+
+# ---------------------------------------------------------
+# STEP 2: Fit 2D Smooth Models (FDA Step)
+# ---------------------------------------------------------
+# We use Tensor Product Splines (te) to model the surface
+fit_effect <- gam(obs_effect ~ te(dose, time, k = 5), data = trial_data)
+fit_cost   <- gam(obs_cost   ~ te(dose, time, k = 5), data = trial_data)
+
+# ---------------------------------------------------------
+# STEP 3: Predict Over a Continuous Grid
+# ---------------------------------------------------------
+# Create a fine grid of all possible combinations
+dose_seq <- seq(0, 100, length.out = 100)
+time_seq <- seq(0, 52, length.out = 100)
+grid_data <- expand.grid(dose = dose_seq, time = time_seq)
+
+# Predict Cost and Effect for every combination
+grid_data$pred_effect <- predict(fit_effect, newdata = grid_data)
+grid_data$pred_cost   <- predict(fit_cost, newdata = grid_data)
+
+# ---------------------------------------------------------
+# STEP 4: Calculate Net Monetary Benefit (NMB)
+# ---------------------------------------------------------
+wtp <- 150 # Willingness To Pay threshold (lambda)
+
+# NMB equation applied to the grid
+grid_data$nmb <- (grid_data$pred_effect * wtp) - grid_data$pred_cost
+
+# Identify the Optimal Strategy (Max NMB)
+opt_point <- grid_data[which.max(grid_data$nmb), ]
+
+# ---------------------------------------------------------
+# STEP 5: Visualize the 2D Heatmap
+# ---------------------------------------------------------
+ggplot(grid_data, aes(x = dose, y = time)) +
+  
+  # A. The Heatmap (NMB Surface)
+  geom_tile(aes(fill = nmb)) +
+  scale_fill_viridis(option = "magma", name = "NMB") +
+  
+  # B. The Decision Boundary (Contour where NMB = 0)
+  geom_contour(aes(z = nmb), breaks = 0, color = "white", linewidth = 1.2) +
+  
+  # C. Annotations for Clarity
+  annotate("text", x = 20, y = 45, label = "Cost-Effective", 
+           color = "white", fontface = "bold") +
+  annotate("text", x = 80, y = 10, label = "Not Cost-Effective", 
+           color = "white", alpha = 0.7) +
+  
+  # D. Optimal Strategy Point
+  geom_point(data = opt_point, aes(x = dose, y = time), 
+             color = "green", size = 4, shape = 18) +
+  
+  labs(
+    title = "2D Strategy Space: Dose vs. Time",
+    subtitle = "White line = Decision Boundary (NMB = 0). Green diamond = Optimal Strategy.",
+    x = "Dose (mg)",
+    y = "Treatment Duration (Weeks)"
+  ) +
+  theme_minimal() +
+  coord_cartesian(expand = FALSE)
+```
