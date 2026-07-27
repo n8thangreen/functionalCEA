@@ -1,106 +1,153 @@
-# functional cost-effectiveness analysis script
+# continuous response surface model using Generalized Additive Models (GAMs) and tensor product splines.
 
-# 1. Setup and Libraries
-# Ensure 'fda' and 'ggplot2' are installed
-library(fda)
+library(mgcv)     
 library(ggplot2)
+library(dplyr)
 
 # ---------------------------------------------------------
-# STEP 1: Generate "Fake Data" (Simulating the Grey Points)
+# STEP 1: Simulate Uniformly Distributed Data
 # ---------------------------------------------------------
-# We simulate a continuous intervention (e.g., dosage) 
-# to represent the "potentially infinitely many levels"[cite: 23].
-
 set.seed(123)
-n_obs <- 100 # Number of simulated trial participants/observations
-intervention_level <- sort(runif(n_obs, 0, 10)) # Continuous scale [cite: 27]
+n_obs <- 45
 
-# Define true underlying functions (The unknown solid line) [cite: 23]
-# Effectiveness: Diminishing returns (logarithmic shape)
-true_effect <- 2 * log(intervention_level + 1) 
-# Cost: Exponential increase (costs rise faster than effects)
-true_cost <- 0.5 * intervention_level^1.5      
+# Using uniform distribution to simulate a space-filling continuous trial
+dose <- runif(n_obs, min = 1, max = 10)
+frequency <- runif(n_obs, min = 1, max = 30)
 
-# Add random noise to create the "grey points... indicating uncertainty" [cite: 24]
-observed_effect <- true_effect + rnorm(n_obs, sd = 0.3)
-observed_cost   <- true_cost + rnorm(n_obs, sd = 1.5)
+true_effect <- 5 * log(dose + 1) - 0.1 * frequency 
+true_cost   <- 0.2 * dose^1.5 + 20 / frequency
 
-# Store in a data frame for plotting later
-raw_data <- data.frame(intervention_level, observed_effect, observed_cost)
+observed_effect <- true_effect + rnorm(n_obs, sd = 0.5)
+observed_cost   <- true_cost + rnorm(n_obs, sd = 1.0)
+
+raw_data <- data.frame(dose, frequency, observed_effect, observed_cost)
 
 # ---------------------------------------------------------
-# STEP 2: The FDA Approach (Creating the Continuous Object)
+# STEP 2: Fit Models with Increased Smoothing Penalty
 # ---------------------------------------------------------
-# This step fulfills the vision of using FDA to estimate the 
-# functional object underneath the observed data[cite: 53].
-
-# A. Define the Basis System
-# We use B-splines as mentioned in your approach[cite: 54].
-# 'nbasis' controls the flexibility (smoothness) of the curve.
-# rangeval covers the domain of our intervention (0 to 10).
-basis_obj <- create.bspline.basis(rangeval = c(0, 10), nbasis = 8, norder = 4)
-
-# B. Smooth the Data (Fitting the Model)
-# We fit the Cost and Effectiveness functions separately against the intervention.
-# This treats the data as "smooth functions rather than just a collection of discrete points"[cite: 63].
-cost_fd_obj   <- smooth.basis(intervention_level, observed_cost, basis_obj)$fd
-effect_fd_obj <- smooth.basis(intervention_level, observed_effect, basis_obj)$fd
-
-# C. Evaluate the Continuous Functions
-# Now we can query the model at ANY point, not just the observed ones.
-# This represents the "infinite dimensional" nature of the intervention[cite: 51].
-eval_points <- seq(0, 10, length.out = 200) # High resolution grid
-fitted_cost <- eval.fd(eval_points, cost_fd_obj)
-fitted_effect <- eval.fd(eval_points, effect_fd_obj)
-
-df_fitted <- data.frame(
-  intervention = eval_points,
-  fit_cost = fitted_cost,
-  fit_effect = fitted_effect
-)
+# Adding gamma = 1.4 forces the spline to penalize wiggliness more heavily
+cost_model   <- gam(observed_cost ~ te(dose, frequency, k = c(4, 4)), 
+                    data = raw_data, gamma = 1.4)
+effect_model <- gam(observed_effect ~ te(dose, frequency, k = c(4, 4)), 
+                    data = raw_data, gamma = 1.4)
 
 # ---------------------------------------------------------
-# STEP 3: Derivatives & Sensitivity (Optional but Powerful)
+# STEP 3: Create Grids for Both Dimensions
 # ---------------------------------------------------------
-# Calculating the first derivative to find the "rate of change".
-# This identifies regions where cost-effectiveness is sensitive[cite: 60].
+fixed_doses   <- c(2, 4, 6, 8, 10)
+grid_freq     <- seq(1, 30, length.out = 100)
+grid_fix_dose <- expand.grid(dose = fixed_doses, frequency = grid_freq)
 
-# The deriv.fd function makes this trivial in the FDA package
-cost_deriv   <- eval.fd(eval_points, cost_fd_obj, Lfdobj = 1)
-effect_deriv <- eval.fd(eval_points, effect_fd_obj, Lfdobj = 1)
+fixed_freqs   <- c(7, 14, 21, 28)
+grid_dose     <- seq(1, 10, length.out = 100)
+grid_fix_freq <- expand.grid(dose = grid_dose, frequency = fixed_freqs)
 
-# Incremental Cost Effectiveness Ratio (Instantaneous ICER)
-# d(Cost) / d(Effect)
-instant_icer <- cost_deriv / effect_deriv
+process_grid <- function(grid) {
+  far_idx <- exclude.too.far(grid$dose, grid$frequency, 
+                             raw_data$dose, raw_data$frequency, dist = 0.25)
+  
+  grid$fit_cost   <- predict(cost_model, newdata = grid)
+  grid$fit_effect <- predict(effect_model, newdata = grid)
+  
+  grid$fit_cost[far_idx]   <- NA
+  grid$fit_effect[far_idx] <- NA
+  return(grid)
+}
+
+grid_fix_dose <- process_grid(grid_fix_dose)
+grid_fix_freq <- process_grid(grid_fix_freq)
 
 # ---------------------------------------------------------
-# STEP 4: Visualisation (Recreating Figure 1)
+# STEP 4: Calculate Incremental Values
 # ---------------------------------------------------------
-# Visualizing the "black curve" passing through the scatter data.
+baseline_scenario <- data.frame(dose = 1, frequency = 30)
+baseline_cost     <- predict(cost_model, newdata = baseline_scenario)
+baseline_effect   <- predict(effect_model, newdata = baseline_scenario)
 
-# Define Willingness to Pay (WTP) slope (e.g., £20k per unit of effect)
-wtp_slope <- 5 
+wtp <- 5 
 
+calc_incremental <- function(grid) {
+  grid %>%
+    mutate(
+      delta_cost   = fit_cost - as.numeric(baseline_cost),
+      delta_effect = fit_effect - as.numeric(baseline_effect),
+      nmb          = (delta_effect * wtp) - delta_cost
+    ) %>%
+    filter(!is.na(nmb))
+}
+
+grid_fix_dose <- calc_incremental(grid_fix_dose) %>% arrange(dose, frequency)
+grid_fix_freq <- calc_incremental(grid_fix_freq) %>% arrange(frequency, dose)
+
+raw_data <- raw_data %>%
+  mutate(
+    delta_cost   = observed_cost - as.numeric(baseline_cost),
+    delta_effect = observed_effect - as.numeric(baseline_effect)
+  )
+
+all_points <- bind_rows(grid_fix_dose, grid_fix_freq)
+optimal_strategy <- all_points[which.max(all_points$nmb), ]
+
+# ---------------------------------------------------------
+# STEP 5: Extract Endpoints for Direct Labeling
+# ---------------------------------------------------------
+labels_dose <- grid_fix_dose %>%
+  group_by(dose) %>%
+  filter(delta_effect == max(delta_effect)) %>%
+  ungroup()
+
+labels_freq <- grid_fix_freq %>%
+  group_by(frequency) %>%
+  filter(delta_cost == max(delta_cost)) %>%
+  ungroup()
+
+# ---------------------------------------------------------
+# STEP 6: Plot Smoothed Mesh Trajectories with Uniform Data
+# ---------------------------------------------------------
 p <- ggplot() +
-  # 1. The "Grey Points" (Raw Data) [cite: 24]
-  geom_point(data = raw_data, aes(x = observed_effect, y = observed_cost), 
-             color = "grey", alpha = 0.5) +
+  expand_limits(x = 0, y = 0) +
+  geom_hline(yintercept = 0, color = "black", linewidth = 0.5) +
+  geom_vline(xintercept = 0, color = "black", linewidth = 0.5) +
   
-  # 2. The "Black Curve" (FDA Fitted Model) 
-  # Note: We plot Fitted Cost vs Fitted Effect
-  geom_path(data = df_fitted, aes(x = fit_effect, y = fit_cost), 
-            color = "black", size = 1.2) +
+  geom_abline(intercept = 0, slope = wtp, linetype = "dotted", color = "red", linewidth = 1) +
   
-  # 3. The WTP Line (Diagonal) [cite: 25]
-  geom_abline(intercept = 0, slope = wtp_slope, linetype = "dashed", color = "red") +
+  # Raw Trial Data Points (uniformly distributed)
+  geom_point(data = raw_data, aes(x = delta_effect, y = delta_cost), 
+             fill = "lightblue", color = "black", shape = 21, size = 2.5, alpha = 0.8) +
   
-  # Labels and Formatting
-  labs(
-    title = "Continuous Cost-Effectiveness Plane (FDA Prototype)",
-    x = "Incremental Effectiveness (Delta e)",
-    y = "Incremental Cost (Delta c)",
-    caption = "Black line represents the FDA smoothed strategy space"
+  geom_path(data = grid_fix_dose, aes(x = delta_effect, y = delta_cost, group = dose, color = as.factor(dose)), 
+            linewidth = 1, linetype = "solid", alpha = 0.8) +
+  
+  geom_path(data = grid_fix_freq, aes(x = delta_effect, y = delta_cost, group = frequency), 
+            linewidth = 1, linetype = "dashed", color = "gray40", alpha = 0.8) +
+  
+  geom_text(data = labels_dose, aes(x = delta_effect, y = delta_cost, label = paste0("Dose ", dose), color = as.factor(dose)), 
+            hjust = -0.1, vjust = 0.5, fontface = "bold", size = 3.5) +
+  
+  geom_text(data = labels_freq, aes(x = delta_effect, y = delta_cost, label = paste0("Freq ", frequency)), 
+            color = "gray30", hjust = 0.5, vjust = -0.8, fontface = "italic", size = 3.5) +
+  
+  # geom_point(data = optimal_strategy, aes(x = delta_effect, y = delta_cost), 
+  #            color = "darkred", size = 5, shape = 4, stroke = 2) +
+  
+  coord_cartesian(
+    xlim = c(min(0, min(all_points$delta_effect), min(raw_data$delta_effect)), 
+             max(all_points$delta_effect, raw_data$delta_effect) * 1.15),
+    ylim = c(min(0, min(all_points$delta_cost), min(raw_data$delta_cost)), 
+             max(all_points$delta_cost, raw_data$delta_cost) * 1.1)
   ) +
-  theme_minimal()
+  
+  scale_color_viridis_d(option = "plasma") +
+  labs(
+    title = "Smoothed Cost-Effective Strategy Mesh",
+    subtitle = "Space-filling trial data with heavily penalized GAM splines (\u03b3 = 1.4).",
+    x = "Incremental Effectiveness (\u0394e)",
+    y = "Incremental Cost (\u0394c)"
+    # caption = "Red dotted line indicates WTP threshold. Black lines indicate origin (0,0)."
+  ) +
+  theme_minimal() +
+  theme(legend.position = "none") 
 
 print(p)
+
+ggsave(p, filename = "plots/ceplane_gam.png", height = 10, width = 10)
