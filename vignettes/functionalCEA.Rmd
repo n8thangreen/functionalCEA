@@ -1,0 +1,40 @@
+---
+title: "Continuous Cost-Effectiveness Analysis with functionalCEA"
+author: "Nathan Green & Manuel Hernández"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Continuous Cost-Effectiveness Analysis with functionalCEA}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r, include = FALSE}
+knitr::opts_chunk$set(
+  collapse = TRUE,
+  comment = "#>"
+)
+```
+
+```{r setup}
+library(functionalCEA)
+```
+
+## Introduction
+
+`functionalCEA` implements Functional Data Analysis (FDA) and non-parametric smoothing techniques for evaluating continuous intervention strategy spaces in Health Technology Assessment (HTA).
+
+## 1D Continuous CEA
+
+```r
+dat1 <- sim_data_1d(n_obs = 100, seed = 123)
+fit1 <- fit_fcea_1d(dat1, wtp = 5, n_boot = 50)
+plot_fcea_1d(fit1, type = "nmb")
+```
+
+## 2D Multidimensional Strategy Space
+
+```r
+dat2 <- sim_data_2d(n_obs = 300, seed = 101)
+fit2 <- fit_fcea_2d(dat2, wtp = 150, k = 5, n_boot = 50)
+plot_fcea_2d(fit2, type = "nmb_heatmap")
+```

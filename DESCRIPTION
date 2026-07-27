@@ -1,0 +1,23 @@
+Package: functionalCEA
+Type: Package
+Title: Functional Data Analysis for Continuous Cost-Effectiveness Analysis
+Version: 0.1.0
+Authors@R: c(
+    person("Nathan", "Green", email = "nathan.green@ucl.ac.uk", role = c("aut", "cre")),
+    person("Manuel", "Hernandez", role = "aut")
+  )
+Description: Functional Data Analysis (FDA) and non-parametric smoothing methods for evaluating continuous, multidimensional intervention strategy spaces in Health Technology Assessment (HTA) and Cost-Effectiveness Analysis (CEA).
+License: MIT + file LICENSE
+Encoding: UTF-8
+Imports:
+    fda,
+    mgcv,
+    ggplot2,
+    viridis,
+    stats
+Suggests:
+    testthat (>= 3.0.0),
+    knitr,
+    rmarkdown
+VignetteBuilder: knitr
+Config/roxygen2/version: 8.0.0
