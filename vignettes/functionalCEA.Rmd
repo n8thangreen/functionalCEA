@@ -25,7 +25,7 @@ By utilizing Generalized Additive Models (GAMs) to map the continuous interventi
 
 ## 2. Data Simulation and GAM Estimation
 
-The following script simulates a continuous cohort dataset, fits the GAM splines (`mgcv::gam`) for both effect and cost, and calculates the NMB surface at a Willingness-To-Pay (WTP) threshold of $\lambda = 5$.
+The following script simulates a continuous cohort dataset, fits the GAM splines (`mgcv::gam`) for both effect and cost, and calculates the NMB surface at a Willingness-To-Pay (WTP) threshold of $5$.
 
 ```{r}
 library(ggplot2)
@@ -77,7 +77,7 @@ optimal <- pred_grid[which.max(pred_grid$nmb), ]
 The plot below demonstrates the failure of the discrete grid. The discrete trial arms (red points) suggest that a 7-day schedule is the optimal choice available on the grid. However, the continuous GAM surface (blue line) reveals that the true peak NMB exists at an off-grid interval.
 
 ```{r}
-#| fig-width: 8
+#| fig-width: 6
 #| fig-height: 5
 #| fig-cap: "Net Monetary Benefit (NMB) modeled across a continuous dosing frequency surface versus standard discrete trial evaluation points."
 
@@ -118,9 +118,9 @@ By mapping the expected costs and effects onto the CE plane, we can visualize th
 Standard discrete trial designs only observe isolated coordinates on this plane. The continuous GAM approach maps the complete curve, acting as a continuous efficiency frontier. The true optimal strategy is located exactly where the trajectory is tangent to the Willingness-To-Pay (WTP) threshold line.
 
 ```{r}
-#| fig-width: 8
-#| fig-height: 6
-#| fig-cap: "Cost-Effectiveness Plane displaying the continuous strategy trajectory across dosing frequencies. The dashed line represents the WTP threshold (λ = 5)."
+#| fig-width: 6
+#| fig-height: 5
+#| fig-cap: "Cost-Effectiveness Plane displaying the continuous strategy trajectory across dosing frequencies. The dashed line represents the WTP threshold."
 
 # Calculate intercept for the WTP tangent line passing through the optimal point
 # y = mx + b  ->  b = y - mx
@@ -131,7 +131,7 @@ ggplot(pred_grid, aes(x = pred_eff, y = pred_cost)) +
   geom_abline(intercept = wtp_intercept, slope = wtp, 
               linetype = "dashed", color = "gray60", linewidth = 1) +
   annotate("text", x = 11, y = wtp_intercept + (wtp * 11) + 2, 
-           label = "WTP Threshold (λ = 5)", angle = 45, color = "gray40", fontface = "italic") +
+           label = "WTP Threshold (wtp = 5)", angle = 45, color = "gray40", fontface = "italic") +
 
   # Continuous Strategy Trajectory (Efficiency Frontier)
   geom_path(aes(color = freq), linewidth = 1.2) +
@@ -168,8 +168,8 @@ When optimizing multiple continuous parameters simultaneously—such as both the
 By fitting tensor product splines (`te()`), the GAM estimates a continuous 2D surface. Mapped onto the Cost-Effectiveness plane, this creates a response manifold. The true optimal strategy is located where the outermost boundary of this mesh (the efficiency frontier) is perfectly tangent to the Willingness-To-Pay threshold.
 
 ```{r}
-#| fig-width: 9
-#| fig-height: 7
+#| fig-width: 6
+#| fig-height: 5
 #| fig-cap: "Cost-Effectiveness Plane displaying a 2D intervention space (Dose x Frequency) as a continuous mesh. The GAM tensor product surface achieves tangency with the WTP threshold at an off-grid optimal combination."
 
 # 1. Simulate 2D Patient Data (Dose and Frequency)
@@ -247,7 +247,7 @@ ggplot(grid_mesh, aes(x = pred_eff, y = pred_cost)) +
   theme_minimal(base_size = 14) +
   labs(
     title = "Continuous 2D Intervention Manifold on the CE Plane",
-    subtitle = paste("True peak requires non-standard dose and schedule (λ =", wtp, ")"),
+    subtitle = paste("True peak requires non-standard dose and schedule (wtp ", wtp, ")"),
     x = "Expected Effect",
     y = "Expected Cost"
   ) +

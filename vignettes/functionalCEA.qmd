@@ -1,0 +1,263 @@
+---
+title: "Continuous Response Surface Optimization vs. Discrete Trial Arms"
+author: "Methodological Demonstration"
+format:
+  html:
+    theme: default
+    toc: true
+    code-fold: true
+execute:
+  warning: false
+  message: false
+---
+
+## 1. The Methodological Challenge: The "Goldilocks" Problem
+
+In standard Cost-Effectiveness Analysis (CEA) based on discrete trial designs, interventions are evaluated on an arbitrary grid (e.g., frequencies of 7, 14, 21, or 28 days). This structural constraint forces decision-makers to choose between predefined nodes, which rarely perfectly align with the underlying biological or economic optimal strategy.
+
+When the true optimal schedule falls between standard grid points, discrete trials force a false choice between two sub-optimal extremes:
+
+*   **Over-treatment:** Selecting a higher frequency (e.g., 7 days) that maximizes clinical effect but incurs rapidly diminishing returns, driving up costs and reducing the Net Monetary Benefit (NMB).
+
+*   **Under-treatment:** Selecting a lower frequency (e.g., 14 days) that minimizes costs but results in a sharp drop-off in efficacy as the biological effect wanes between doses.
+
+By utilizing Generalized Additive Models (GAMs) to map the continuous intervention space, we can estimate the full response surface, locate the true theoretical maximum, and quantify the exact opportunity cost of rounding to pragmatic clinical schedules.
+
+## 2. Data Simulation and GAM Estimation
+
+The following script simulates a continuous cohort dataset, fits the GAM splines (`mgcv::gam`) for both effect and cost, and calculates the NMB surface at a Willingness-To-Pay (WTP) threshold of $5$.
+
+```{r}
+library(ggplot2)
+library(dplyr)
+library(mgcv)
+
+# 1. Simulate continuous patient-level data
+set.seed(42)
+n_patients <- 1000
+
+# Random frequencies across a continuous range
+freq <- runif(n_patients, 5, 30)
+
+# True underlying biological functions
+# Effect stays high initially, then decays quadratically
+true_effect <- 16 - 0.12 * pmax(0, freq - 7)^2 
+# Cost exhibits exponential decay
+true_cost <- 45 * exp(-0.18 * freq) + 2
+
+# Add observation noise
+effect_obs <- true_effect + rnorm(n_patients, mean = 0, sd = 1.5)
+cost_obs <- true_cost + rnorm(n_patients, mean = 0, sd = 2.5)
+
+df_sim <- data.frame(freq, effect_obs, cost_obs)
+
+# 2. Fit the Generalized Additive Models (GAMs)
+fit_eff <- gam(effect_obs ~ s(freq, bs = "tp"), data = df_sim)
+fit_cost <- gam(cost_obs ~ s(freq, bs = "tp"), data = df_sim)
+
+# 3. Predict over a dense continuous grid
+pred_grid <- data.frame(freq = seq(5, 28, by = 0.1))
+pred_grid$pred_eff <- predict(fit_eff, pred_grid)
+pred_grid$pred_cost <- predict(fit_cost, pred_grid)
+
+# Calculate Net Monetary Benefit (WTP = 5)
+wtp <- 5
+pred_grid$nmb <- (wtp * pred_grid$pred_eff) - pred_grid$pred_cost
+
+# 4. Extract Key Scenarios for Comparison
+discrete_grid <- c(7, 14, 21, 28)
+df_discrete <- pred_grid %>% filter(round(freq, 1) %in% discrete_grid)
+
+optimal <- pred_grid[which.max(pred_grid$nmb), ]
+
+```
+
+## 3. Results and Visualization
+
+The plot below demonstrates the failure of the discrete grid. The discrete trial arms (red points) suggest that a 7-day schedule is the optimal choice available on the grid. However, the continuous GAM surface (blue line) reveals that the true peak NMB exists at an off-grid interval.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 9
+#| fig-cap: "Net Monetary Benefit (NMB) modeled across a continuous dosing frequency surface versus standard discrete trial evaluation points."
+
+ggplot(pred_grid, aes(x = freq, y = nmb)) +
+  # Continuous GAM surface
+  geom_line(color = "#0072B2", linewidth = 1.2) +
+  
+  # Discrete Trial Arms
+  geom_point(data = df_discrete, aes(x = freq, y = nmb), 
+             color = "#D55E00", size = 4) +
+  geom_text(data = df_discrete, aes(label = paste(freq, "days")), 
+            vjust = -1.5, color = "#D55E00", fontface = "bold") +
+  
+  # Optimal Marker
+  geom_vline(xintercept = optimal$freq, linetype = "dashed", color = "#009E73") +
+  geom_point(data = optimal, aes(x = freq, y = nmb), 
+             color = "#009E73", size = 4, shape = 17) +
+  annotate("text", x = optimal$freq + 0.8, y = optimal$nmb, 
+           label = paste("Continuous Optimal\n", round(optimal$freq, 1), "days"), 
+           hjust = 0, color = "#009E73", fontface = "bold") +
+  
+  # Aesthetics
+  theme_minimal(base_size = 14) +
+  labs(
+    title = "Identifying the Hidden Optimum in the Continuous Space",
+    subtitle = "GAM surface reveals true peak missed by 7/14/21/28 day discrete arms",
+    x = "Intervention Frequency (Days between doses)",
+    y = "Net Monetary Benefit (NMB)"
+  ) +
+  theme(plot.title = element_text(face = "bold"))
+
+```
+
+## 4. The Cost-Effectiveness (CE) Plane and WTP Tangency
+
+By mapping the expected costs and effects onto the CE plane, we can visualize the continuous strategy trajectory. 
+
+Standard discrete trial designs only observe isolated coordinates on this plane. The continuous GAM approach maps the complete curve, acting as a continuous efficiency frontier. The true optimal strategy is located exactly where the trajectory is tangent to the Willingness-To-Pay (WTP) threshold line.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 9
+#| fig-cap: "Cost-Effectiveness Plane displaying the continuous strategy trajectory across dosing frequencies. The dashed line represents the WTP threshold."
+
+# Calculate intercept for the WTP tangent line passing through the optimal point
+# y = mx + b  ->  b = y - mx
+wtp_intercept <- optimal$pred_cost - (wtp * optimal$pred_eff)
+
+ggplot(pred_grid, aes(x = pred_eff, y = pred_cost)) +
+  # WTP Threshold Tangent Line
+  geom_abline(intercept = wtp_intercept, slope = wtp, 
+              linetype = "dashed", color = "gray60", linewidth = 1) +
+  annotate("text", x = 11, y = wtp_intercept + (wtp * 11) + 2, 
+           label = "WTP Threshold (wtp = 5)", angle = 45, color = "gray40", fontface = "italic") +
+
+  # Continuous Strategy Trajectory (Efficiency Frontier)
+  geom_path(aes(color = freq), linewidth = 1.2) +
+  scale_color_viridis_c(option = "plasma", name = "Frequency\n(Days)") +
+  
+  # Discrete Trial Arms
+  geom_point(data = df_discrete, aes(x = pred_eff, y = pred_cost), 
+             color = "#D55E00", size = 4) +
+  geom_text(data = df_discrete, aes(label = paste(freq, "days")), 
+            vjust = -1, hjust = -0.1, color = "#D55E00", fontface = "bold") +
+  
+  # Optimal Marker
+  geom_point(data = optimal, aes(x = pred_eff, y = pred_cost), 
+             color = "#009E73", size = 5, shape = 17) +
+  geom_text(data = optimal, aes(label = paste("Continuous Optimal\n", round(freq, 1), "days")), 
+            vjust = 1.5, hjust = -0.1, color = "#009E73", fontface = "bold") +
+  
+  # Aesthetics
+  theme_minimal(base_size = 14) +
+  labs(
+    title = "Continuous Strategy Trajectory on the CE Plane",
+    subtitle = "GAM model achieves perfect tangency with the WTP threshold",
+    x = "Expected Effect",
+    y = "Expected Cost"
+  ) +
+  theme(plot.title = element_text(face = "bold"),
+        legend.position = "right") +
+    xlim(-40, 40)
+```
+
+## 5. Expanding to a 2D Intervention Space (Frequency and Dose)
+
+When optimizing multiple continuous parameters simultaneously—such as both the interval between doses and the size of the dose itself—standard discrete trial designs struggle with the curse of dimensionality. A factorial grid of standard doses and frequencies leaves massive unobserved regions in the intervention space.
+
+By fitting tensor product splines (`te()`), the GAM estimates a continuous 2D surface. Mapped onto the Cost-Effectiveness plane, this creates a response manifold. The true optimal strategy is located where the outermost boundary of this mesh (the efficiency frontier) is perfectly tangent to the Willingness-To-Pay threshold.
+
+```{r}
+#| fig-width: 10
+#| fig-height: 9
+#| fig-cap: "Cost-Effectiveness Plane displaying a 2D intervention space (Dose x Frequency) as a continuous mesh. The GAM tensor product surface achieves tangency with the WTP threshold at an off-grid optimal combination."
+
+# 1. Simulate 2D Patient Data (Dose and Frequency)
+set.seed(42)
+n_patients_2d <- 2000
+
+df_2d <- data.frame(
+  freq = runif(n_patients_2d, 5, 30),
+  dose = runif(n_patients_2d, 10, 100)
+)
+
+# True underlying functions (Peak effect around 11 days, 65mg)
+df_2d$true_eff <- 20 - 0.08 * (df_2d$freq - 11)^2 - 0.005 * (df_2d$dose - 65)^2 
+df_2d$true_cost <- 5 + 0.25 * df_2d$dose + 80 * exp(-0.15 * df_2d$freq)
+
+# Add observation noise
+df_2d$effect_obs <- df_2d$true_eff + rnorm(n_patients_2d, 0, 1.5)
+df_2d$cost_obs <- df_2d$true_cost + rnorm(n_patients_2d, 0, 3)
+
+# 2. Fit 2D Tensor Product GAMs
+fit_eff_2d <- gam(effect_obs ~ te(freq, dose), data = df_2d)
+fit_cost_2d <- gam(cost_obs ~ te(freq, dose), data = df_2d)
+
+# 3. Create Prediction Grids
+# A. Coarse grid for visualizing the "Mesh" on the CE Plane
+freq_mesh <- seq(7, 28, by = 3)
+dose_mesh <- seq(20, 100, by = 10)
+grid_mesh <- expand.grid(freq = freq_mesh, dose = dose_mesh)
+
+grid_mesh$pred_eff <- predict(fit_eff_2d, grid_mesh)
+grid_mesh$pred_cost <- predict(fit_cost_2d, grid_mesh)
+grid_mesh$nmb <- (wtp * grid_mesh$pred_eff) - grid_mesh$pred_cost
+
+# B. Dense grid for finding the true mathematical maximum
+grid_dense <- expand.grid(freq = seq(5, 30, by = 0.5), dose = seq(10, 100, by = 1))
+grid_dense$pred_eff <- predict(fit_eff_2d, grid_dense)
+grid_dense$pred_cost <- predict(fit_cost_2d, grid_dense)
+grid_dense$nmb <- (wtp * grid_dense$pred_eff) - grid_dense$pred_cost
+
+opt_2d <- grid_dense[which.max(grid_dense$nmb), ]
+
+# 4. Extract standard discrete trial nodes for comparison
+discrete_nodes <- grid_mesh %>% filter(freq %in% c(7, 14, 21), dose %in% c(40, 60, 80))
+
+# 5. Calculate Tangent Line for the WTP Threshold
+wtp_intercept_2d <- opt_2d$pred_cost - (wtp * opt_2d$pred_eff)
+
+# 6. Plot the 2D Mesh on the CE Plane
+ggplot(grid_mesh, aes(x = pred_eff, y = pred_cost)) +
+  # WTP Threshold Tangent Line
+  geom_abline(intercept = wtp_intercept_2d, slope = wtp, 
+              linetype = "dashed", color = "gray60", linewidth = 1) +
+  
+  # The Mesh: Lines of constant dose (varying frequency)
+  geom_path(aes(group = dose, color = dose), alpha = 0.8, linewidth = 0.8) +
+  # The Mesh: Lines of constant frequency (varying dose)
+  geom_path(aes(group = freq), color = "gray70", alpha = 0.5, linetype = "solid") +
+  
+  scale_color_viridis_c(option = "mako", name = "Dose Size (mg)") +
+  
+  # Standard Discrete Trial Nodes
+  geom_point(data = discrete_nodes, aes(x = pred_eff, y = pred_cost), 
+             color = "#D55E00", size = 2) +
+  
+  # Optimal Continuous Marker
+  geom_point(data = opt_2d, aes(x = pred_eff, y = pred_cost), 
+             color = "#009E73", size = 5, shape = 17) +
+  annotate("text", x = opt_2d$pred_eff - 0.5, y = opt_2d$pred_cost + 2, 
+           label = paste0("Continuous Optimal\n", 
+                          round(opt_2d$freq, 1), " days, ", 
+                          round(opt_2d$dose, 1), " mg"), 
+           hjust = 1, color = "#009E73", fontface = "bold") +
+  
+  # Aesthetics
+  theme_minimal(base_size = 14) +
+  labs(
+    title = "Continuous 2D Intervention Manifold on the CE Plane",
+    subtitle = paste("True peak requires non-standard dose and schedule (wtp ", wtp, ")"),
+    x = "Expected Effect",
+    y = "Expected Cost"
+  ) +
+  theme(plot.title = element_text(face = "bold"),
+        legend.position = "right")
+```
+
+### Interpretation for Decision-Makers
+
+1. **The Discrete Decision:** If constrained to the grid, researchers would recommend the **7-day** regimen, yielding an NMB of approximately `r round(df_discrete$nmb[df_discrete$freq == 7], 1)`. The alternative **14-day** arm shows a significant drop in NMB due to waning biological efficacy.
+2. **The Continuous Discovery:** The GAM methodology identifies the theoretical maximum at **`r round(optimal$freq, 1)` days**, yielding an NMB of `r round(optimal$nmb, 1)`.
+3. **The Pragmatic Application:** While `r round(optimal$freq, 1)` days may not be standard, mapping this surface empowers decision-makers to design evidence-based pragmatic schedules (e.g., a 10-day or 11-day clinical cycle) rather than settling for the heavily penalized 7-day or 14-day options.
