@@ -1,4 +1,4 @@
-# functionalCEA: Functional Data Analysis for Continuous Cost-Effectiveness Analysis
+# BCEAsurfaces: Functional Data Analysis for Continuous Cost-Effectiveness Analysis
 
 > **Pilot Study & R Package** for Health Technology Assessment (HTA) and continuous, multidimensional Cost-Effectiveness Analysis (CEA) using non-parametric Functional Data Analysis (FDA).
 
@@ -8,7 +8,7 @@
 
 Traditional Cost-Effectiveness Analysis (CEA) evaluates health interventions across discrete, static trial arms. However, clinical interventions—such as drug dosage, treatment duration, or biological targets—naturally exist along continuous scales. Discrete approximations often fail to identify the true optimal strategy.
 
-**`functionalCEA`** provides a continuous statistical framework using **B-splines** and **Tensor Product Splines** to model smooth cost and effectiveness surfaces over continuous multidimensional strategy spaces $\mathcal{S} \subset \mathbb{R}^d$.
+**`BCEAsurfaces`** provides a continuous statistical framework using **B-splines** and **Tensor Product Splines** to model smooth cost and effectiveness surfaces over continuous multidimensional strategy spaces $\mathcal{S} \subset \mathbb{R}^d$.
 
 ---
 
@@ -25,7 +25,7 @@ Traditional Cost-Effectiveness Analysis (CEA) evaluates health interventions acr
 ## Package Structure
 
 ```
-functionalCEA/
+BCEAsurfaces/
 ├── DESCRIPTION             # R package metadata & dependencies
 ├── NAMESPACE               # Package exports
 ├── R/
@@ -44,7 +44,7 @@ functionalCEA/
 ## Quickstart Example
 
 ```r
-library(functionalCEA)
+library(BCEAsurfaces)
 
 # 1. Simulate 2D trial data (Dose x Time)
 dat <- sim_data_2d(n_obs = 300, seed = 101)
@@ -68,5 +68,5 @@ plot_fcea_2d(fit, type = "prob_ce")
 ## Documentation & Report
 
 For full theoretical formulation, formulas, and reproducible code outputs, see the Quarto pilot report:
-- [methods.qmd](file:///C:/Users/Nathan/Documents/R/functionalCEA/methods.qmd)
-- Vision Document: [inst/APP27272 Vision and Approach.pdf](file:///C:/Users/Nathan/Documents/R/functionalCEA/inst/APP27272%20Vision%20and%20Approach.pdf)
+- [methods.qmd](file:///C:/Users/Nathan/Documents/R/BCEAsurfaces/methods.qmd)
+- Vision Document: [inst/APP27272 Vision and Approach.pdf](file:///C:/Users/Nathan/Documents/R/BCEAsurfaces/inst/APP27272%20Vision%20and%20Approach.pdf)

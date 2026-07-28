@@ -1,4 +1,4 @@
 library(testthat)
-library(functionalCEA)
+library(BCEAsurfaces)
 
-test_check("functionalCEA")
+test_check("BCEAsurfaces")

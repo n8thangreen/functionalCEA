@@ -1,5 +1,5 @@
 ---
-title: "Pilot Feasibility Study: Functional Data Analysis for Continuous Cost-Effectiveness Analysis (functionalCEA)"
+title: "Pilot Feasibility Study: Functional Data Analysis for Continuous Cost-Effectiveness Analysis (BCEAsurfaces)"
 author: "Dr Nathan Green & Dr Manuel Hernández"
 date: "2026-07-27"
 format: 
@@ -18,7 +18,7 @@ The objective of publicly funded healthcare systems is to maximize health gains 
 
 Standard CEA relies on discrete strategy comparisons (e.g. comparing fixed trial arms or dosage levels). However, clinical interventions (such as drug dosage, treatment duration, blood pressure targets, or pain reduction) inherently vary across a continuous scale. A discrete analysis almost certainly misses the overall optimal strategy.
 
-This **`functionalCEA`** pilot study implements a rigorous mathematical methodology exploiting **Functional Data Analysis (FDA)** and non-parametric smoothing (B-splines and Tensor Product Splines) to:
+This **`BCEAsurfaces`** pilot study implements a rigorous mathematical methodology exploiting **Functional Data Analysis (FDA)** and non-parametric smoothing (B-splines and Tensor Product Splines) to:
 
 1. Represent the entire continuous strategy space $s \in \mathbb{R}^d$.
 2. Derive rates of change (derivatives and instantaneous ICERs) to identify regions of sensitivity.
@@ -75,7 +75,7 @@ $$
 
 ---
 
-## 3. R Pilot Implementation (`functionalCEA`)
+## 3. R Pilot Implementation (`BCEAsurfaces`)
 
 ```{r}
 #| label: setup
@@ -88,7 +88,7 @@ library(mgcv)
 library(ggplot2)
 library(viridis)
 
-# Source functionalCEA package modules
+# Source BCEAsurfaces package modules
 source("R/sim_data.R")
 source("R/fcea_1d.R")
 source("R/fcea_2d.R")
@@ -184,4 +184,4 @@ This pilot study confirms the feasibility of using FDA and non-parametric spline
 * Instantaneous ICER and 2D spatial gradient ($\nabla \text{NMB}$) sensitivity analysis.
 * Full uncertainty quantification via non-parametric bootstrap and Bayesian GAM posterior simulation.
 * Automated k-fold cross validation for optimal smoothing parameter selection.
-* Fully tested R package architecture (`functionalCEA`) ready for CRAN submission and application on real-world RCT dataset.
+* Fully tested R package architecture (`BCEAsurfaces`) ready for CRAN submission and application on real-world RCT dataset.

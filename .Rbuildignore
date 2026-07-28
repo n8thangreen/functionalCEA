@@ -1,5 +1,5 @@
 ^\.Rproj\.user$
-^functionalCEA\.Rproj$
+^BCEAsurfaces\.Rproj$
 ^inst/APP27272 Vision and Approach\.pdf$
 ^methods\.qmd$
 ^methods\.html$
@@ -8,5 +8,5 @@
 ^methods_files$
 ^\.git$
 ^\.gitignore$
-^functionalCEA-script\.R$
+^BCEAsurfaces-script\.R$
 ^2D-heatmap\.R$
