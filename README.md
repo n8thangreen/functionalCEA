@@ -1,4 +1,4 @@
-# Bayesian cost-effectiveness analysis with spline response surfaces. Using GAMs and functional data analysis
+# Bayesian cost-effectiveness analysis with spline response surfaces
 
 > **Pilot Study & R Package** for Health Technology Assessment (HTA) and continuous, multidimensional Cost-Effectiveness Analysis (CEA) using non-parametric Functional Data Analysis (FDA).
 
