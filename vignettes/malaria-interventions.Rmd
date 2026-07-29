@@ -1,148 +1,141 @@
 ---
-title: "Case Study: Hospital Ventilation"
+
+## title: "Case Study: Malaria Intervention"
 author: "Nathan Green"
 date: "`r Sys.Date()`"
-output: 
-  rmarkdown::html_vignette:
-    code_folding: hide
+output:
+rmarkdown::html_vignette:
+code_folding: hide
 vignette: >
-  %\VignetteIndexEntry{hospital-ventilation}
-  %\VignetteEngine{knitr::rmarkdown}
-  %\VignetteEncoding{UTF-8}
----
+%\VignetteIndexEntry{malaria-intervention}
+%\VignetteEngine{knitr::rmarkdown}
+%\VignetteEncoding{UTF-8}
 
 ```{r, include = FALSE}
 knitr::opts_chunk$set(
   collapse = TRUE,
   comment = "#>"
 )
+
 ```
 
 ```{r setup}
 library(BCEAsurfaces)
+
 ```
 
 # Introduction
 
-Traditional Cost-Effectiveness Analysis (CEA) typically evaluates interventions across a discrete, limited set of scenarios—such as a finite sequence of dosing thresholds or distinct hardware configurations. When the decision space is fundamentally continuous, discrete grid searches scale poorly and fail to identify the true mathematical optimum of the Net Monetary Benefit (NMB) function.
+Traditional Cost-Effectiveness Analysis (CEA) typically evaluates interventions across a discrete, limited set of scenarios—such as a finite sequence of discrete coverage targets or specific administrative deployment strategies. When the decision space is fundamentally continuous, discrete grid searches scale poorly and fail to identify the true mathematical optimum of the Net Monetary Benefit (NMB) function.
 
 This document outlines a methodological framework for estimating continuous NMB response surfaces using Bayesian penalised splines (via Generalized Additive Models in `mgcv`). By treating the intervention domain as a continuous manifold, we can directly extract the optimal decision vector ($x^*$) and evaluate the Expected Opportunity Loss across the entire surface—shifting away from discrete Expected Value of Perfect Information (EVPI) toward Functional Value of Information (fVoI).
 
 A primary challenge in mapping these surfaces is the synthesis of two distinct data generating processes:
 
-1. **Simulated Probabilistic Sensitivity Analysis (PSA):** Dense, computationally generated manifolds that map theoretical non-linear dynamics but carry structural uncertainty.
-2. **Empirical Within-Trial Data:** Sparse, highly constrained coordinates that provide high-confidence anchors governed strictly by sampling variance.
+1. **Simulated Probabilistic Sensitivity Analysis (PSA):** Dense, computationally generated manifolds driven by compartmental transmission models (e.g., dynamic ODEs of malaria transmission) that map theoretical non-linear dynamics but carry structural uncertainty.
+2. **Empirical Within-Trial Data:** Sparse, highly constrained coordinates from cluster-randomised controlled trials that provide high-confidence anchors governed strictly by sampling variance.
 
-# Evaluating Continuous Air Changes per Hour
+# Evaluating Continuous Indoor Residual Spraying (IRS)
 
-In a standard health economics, a modeller could evaluate a small number of discrete scenarios: e.g. 
-"Standard Ventilation" (e.g., 4 Air Changes per Hour [ACH]), "Enhanced" (6 ACH), and "Maximum" (12 ACH). 
-In our analysis, we will optimize the continuous airflow rate and calculate the exact penalty for getting it wrong.
+In standard health economics, a modeller evaluating malaria interventions might analyze a small number of discrete Indoor Residual Spraying (IRS) scenarios: e.g. "Targeted Coverage" (40% of households), "Standard Coverage" (60%), and "Universal Coverage" (90%). In our analysis, we will optimize the continuous application parameters and calculate the exact penalty for misallocation.
 
 ### 1. Define the Continuous Domain and Objective
 
-First, translate the physical problem into the continuous decision space ($x$) and the Net Monetary Benefit ($NMB$) function.
+First, translate the epidemiological problem into the continuous decision space ($x$) and the Net Monetary Benefit ($NMB$) function.
 
-* **The Continuous Decision ($x$):** Air Changes per Hour (ACH) or continuous HVAC flow rate (e.g., Liters/second/patient). The domain $\mathcal{X}$ might be $x \in [2, 15]$.
-* **The Uncertainties ($\theta$):** Airborne transmission probability (e.g., Wells-Riley equation parameters for viruses like COVID-19 or MRSA), fluctuating energy prices (£/kWh), baseline patient susceptibility, and the cost of an extended ICU stay.
+* **The Continuous Decision ($x$):** Insecticide concentration applied to walls (e.g., $mg/m^2$). The domain $\mathcal{X}$ might be $x \in [50, 1000]$.
+* **The Uncertainties ($\theta$):** Vector biting rates, baseline entomological inoculation rates (EIR), decay rates of the insecticide efficacy, physiological resistance levels in the local mosquito population, and treatment costs for clinical malaria episodes.
 * **The Objective ($NMB(x, \theta)$):**
 
-$$
-NMB(x, \theta) = \big(\text{Averted Infections}(x) \times \text{WTP}\big) - \text{HVAC Energy Cost}(x)
-$$
+$$NMB(x, \theta) = \big(\text{Averted Malaria Cases}(x) \times \text{WTP}\big) - \text{IRS Implementation Cost}(x)$$
 
 ### 2. The Asymmetric Trade-off (Why Splines are Needed)
 
-Ventilation has competing, non-linear curves:
+Vector control interventions possess competing, non-linear curves:
 
-* **Energy costs scale exponentially** (or at least quadratically) with higher flow rates due to fan laws and the thermodynamics of heating/cooling outside air.
-* **Infection reduction has diminishing returns.** Going from 2 to 4 ACH massively drops viral load, but going from 10 to 12 ACH barely changes the infection probability, while costing a fortune in electricity.
+* **Logistical and chemical costs scale linearly or exponentially** with higher application dosages, factoring in supply chain constraints, weight, and deployment labor.
+* **Vector mortality has diminishing returns.** Increasing concentration from 100 to 300 $mg/m^2$ may drastically reduce vector survival and subsequent transmission, but pushing to 800 $mg/m^2$ barely alters the already-maximized lethality probability while drastically increasing program expenditure and potentially accelerating evolutionary resistance pressure.
 
-Because these curves intersect dynamically based on parameter uncertainty (e.g., winter heating costs vs. summer cooling, high viral prevalence vs. low), the optimal ACH is highly fluid.
+Because these curves intersect dynamically based on parameter uncertainty (e.g., hyper-endemic vs. meso-endemic transmission settings, varying unit costs of chemicals), the optimal formulation is highly fluid.
 
 ### 3. Implementation Workflow
 
 To build the Bayesian Spline Surface, follow these steps:
 
-1. **Probabilistic Sensitivity Analysis (PSA):** Draw $K$ samples from the posterior distributions of the epidemiological and cost parameters.
-2. **Generate the Functional Data:** Instead of running the infection/energy model on a discrete grid, sample a dense set of ACH values (e.g., 100 points between 2 and 15 ACH) for each PSA draw.
+1. **Probabilistic Sensitivity Analysis (PSA):** Draw $K$ samples from the posterior distributions of the epidemiological and economic parameters.
+2. **Generate the Functional Data:** Instead of running the dynamic transmission model on a discrete grid, sample a dense set of concentration values (e.g., 100 points between 50 and 1000 $mg/m^2$) for each PSA draw.
 3. **Fit the Spline Surface:** Pass those results into `mgcv::te()` or `s()` to fit the continuous NMB curves.
-4. **Calculate fVoI and EOL:** Apply your exact matrix arithmetic. For each draw, find the exact ACH that maximizes NMB. Then calculate the Expected Opportunity Loss (EOL) curve across the whole ACH domain.
+4. **Calculate fVoI and EOL:** Apply matrix arithmetic. For each draw, find the exact concentration that maximizes NMB. Then calculate the Expected Opportunity Loss (EOL) curve across the whole domain.
 
 ### 4. What the EOL Curve Will Reveal (The Payoff)
 
-If we plot the EOL curve for this project, it will likely reveal a highly asymmetrical shape.
+If we plot the EOL curve for this intervention, it will likely reveal a highly asymmetrical shape.
 
-* Undershooting the optimal ACH (e.g., providing 3 ACH when the optimum is 5) might cause the EOL to spike aggressively due to the massive economic and health costs of a hospital outbreak.
+* Undershooting the optimal concentration (e.g., applying 150 $mg/m^2$ when the optimum is 400) might cause the EOL to spike aggressively due to the catastrophic health costs of an unchecked transmission season and failing to break the reproductive number ($R_0$) below 1.
+* Overshooting the optimal concentration (e.g., applying 600 $mg/m^2$ instead of 400) will also incur a penalty, but with a gentler slope driven primarily by wasted public health budgets.
 
-* Overshooting the optimal ACH (e.g., providing 8 ACH instead of 5) will also incur a penalty, but it might be a gentler slope driven solely by wasted electricity.
-
-This allows for us to make a powerful policy recommendation: 
-**"If we cannot be certain of the exact optimal ventilation rate, the EOL manifold proves it is economically safer to err on the side of over-ventilation by $Y$ amount, because the penalty of wasted energy is cheaper than the penalty of an outbreak."**
+This supports a robust policy recommendation:
+**"If we cannot be certain of the exact optimal insecticide dosage, the EOL manifold proves it is economically safer to err on the side of over-application by $Y$ amount, because the penalty of wasted resources is cheaper than the penalty of sustained disease transmission."**
 
 ---
 
 # Multi-Dimensional Continuous Decision Space
 
-ACH is almost never the only variable in hospital ventilation—and this is exactly where your Bayesian Spline Surface methodology flexes its muscles over traditional grid searches.
+Insecticide concentration is almost never the only variable in a malaria intervention program—and this is exactly where Bayesian Spline Surfaces outperform traditional grid searches.
 
-If we only optimizes ACH, we are ignoring the structural mechanics of how HVAC systems actually use energy and remove pathogens. Ventilation is fundamentally a **multi-dimensional continuous decision space**.
+If we only optimize concentration, we ignore the operational realities of how vector control campaigns are deployed across populations. Interventions operate in a **multi-dimensional continuous decision space**.
 
-Here are the other critical continuous variables that define the actual trade-off, and how they fit into your framework.
+Here are the other critical continuous variables that define the actual trade-off.
 
 ### The True Multivariate Decision Space ($X$)
 
-To accurately model the Net Monetary Benefit (NMB) of ventilation, the decision vector $\mathbf{x}$ typically needs to include at least three interacting dimensions:
+To accurately model the Net Monetary Benefit (NMB) of IRS, the decision vector $\mathbf{x}$ typically needs to include at least three interacting dimensions:
 
-1. **Air Changes per Hour (ACH):** The total volume of air pushed through the room. This drives fan energy costs.
-2. **Fraction of Outdoor Air (OA%):** The percentage of the ACH that is fresh air versus recirculated air.
-* *The Trade-off:* 100% outdoor air is excellent for infection control, but conditioning (heating/cooling) outdoor air to hospital standards is astronomically expensive compared to simply running a fan.
+1. **Concentration ($mg/m^2$):** The dosage of chemical applied. Drives commodity costs and individual household protection.
+2. **Coverage Fraction (%):** The proportion of targeted structures actually sprayed in the community.
 
+* *The Trade-off:* High coverage induces a community-wide mass effect (protecting even unsprayed homes by depressing the overall vector population), but the marginal cost of reaching the last 10% of remote or reluctant households is astronomically higher than reaching the first 60%.
 
-3. **Filtration Efficiency (e.g., MERV rating or equivalent continuous removal efficiency):**
-* *The Trade-off:* If you recirculate air to save heating costs, you must filter it. Higher filtration traps more viral particles (reducing infection costs) but creates a higher pressure drop in the ductwork, which requires more fan energy to maintain the same ACH.
+3. **Application Frequency (Rounds per Year):**
 
+* *The Trade-off:* Insecticides decay non-linearly on mud or brick walls over months. Spraying more frequently maintains peak lethality year-round but multiplies labor and deployment costs.
 
 ### Methodological Impact: Moving to Tensor Products
 
-If ACH is the only variable, we just fit a 1D curve using a standard univariate smooth, like `s(ACH)`.
+If concentration is the only variable, we fit a 1D curve using a standard univariate smooth, like `s(concentration)`.
 
-Once you introduce OA% and Filtration, the problem becomes a true response surface with complex interaction effects. For example, if OA% is 100%, the filtration efficiency of the recirculated air becomes mathematically irrelevant to infection control.
+Once you introduce coverage fraction and frequency, the problem becomes a true response surface with complex interaction effects. For instance, if coverage is only 20%, even the maximum chemical concentration will fail to interrupt transmission due to sufficient untreated refuges for mosquitoes.
 
-This is where we utilize the **tensor product smooth `te()**` in `mgcv`.
+This requires the **tensor product smooth `te()**` in `mgcv`.
 
-Instead of an additive model like `s(ACH) + s(OA_fraction)`, a tensor product `te(ACH, OA_fraction, Filtration)` captures the anisotropic interactions between these variables (anisotropic because they operate on entirely different physical scales—flow rates vs. percentages).
+Instead of an additive model like `s(concentration) + s(coverage)`, a tensor product `te(concentration, coverage, frequency)` captures the anisotropic interactions between these variables, which operate on entirely different scales (dosages vs. percentages vs. temporal counts).
 
 ### How fVoI Scales to Multi-Dimensions
 
-Mathematically, our functional VoI framework handles this seamlessly, shifting from optimizing a scalar to a vector.
+Mathematically, our functional VoI framework shifts from optimizing a scalar to a vector.
 
 For every posterior draw $\theta^{(k)}$, your surface is:
 
+$$f^{(k)}(\mathbf{x}) = NMB(x_{conc}, x_{cov}, x_{freq} \mid \theta^{(k)})$$
 
-$$f^{(k)}(\mathbf{x}) = NMB(x_{ACH}, x_{OA}, x_{Filter} \mid \theta^{(k)})$$
-
-The supremum is now a search over the multidimensional grid (the hyper-surface):
-
+The supremum is a search over the multidimensional hyper-surface:
 
 $$fVoI = \mathbb{E}_{\theta}\left[ \sup_{\mathbf{x} \in \mathcal{X}} NMB(\mathbf{x}, \theta) \right] - \sup_{\mathbf{x} \in \mathcal{X}} \mathbb{E}_{\theta}[NMB(\mathbf{x}, \theta)]$$
 
-By using `te()`, we allow the Bayesian Spline Surface to find the exact global maximum across these competing physical constraints—perhaps revealing that 6 ACH at 40% Outdoor Air with a MERV-13 filter yields a massively higher NMB than 12 ACH at 100% Outdoor Air.
+Using `te()` allows the model to identify the global maximum across competing constraints—revealing, for example, that moderate concentration at 85% coverage twice a year yields a substantially higher NMB than maximum concentration at 50% coverage once a year.
 
-Here is the exact `mgcv` syntax for mapping that three-dimensional surface.
-
-Because Air Changes per Hour (ACH), Outdoor Air fraction (OA), and Filtration Efficiency operate on fundamentally different physical scales and units, you must use a tensor product smooth (`te()`) rather than an isotropic thin plate regression spline (`s()`).
+Here is the drafted `mgcv` syntax formatted to drop cleanly into Positron.
 
 ### 1. Fitting the 3D Bayesian Spline Surface
 
-Assume we have a data frame `sim_data` generated from a single draw of the probabilistic sensitivity analysis, containing the columns `ach`, `oa_fraction`, `filter_eff`, and the resulting `nmb`.
+Assume we have a data frame `sim_data` generated from a single draw of the probabilistic sensitivity analysis, containing the columns `concentration`, `coverage_fraction`, `freq`, and the resulting `nmb`.
 
 ```r
 library(mgcv)
 
 # Fit the tensor product GAM for a single PSA draw
 fit_nmb <- gam(
-  nmb ~ te(ach, oa_fraction, filter_eff, 
+  nmb ~ te(concentration, coverage_fraction, freq, 
            bs = c("cr", "cr", "cr"), # Cubic regression splines for all margins
            k  = c(8, 8, 5)),         # Knot dimensions tailored to each variable
   data = sim_data,
@@ -153,20 +146,20 @@ fit_nmb <- gam(
 
 **Key Methodological Choices Here:**
 
-* **`bs = c("cr", "cr", "cr")`**: We specify cubic regression splines for the marginals. `te()` will construct the 3D penalty matrix by taking the Kronecker product of these marginal penalties, allowing the surface to penalize roughness in the ACH direction entirely independently of the OA fraction direction.
-* **`k = c(8, 8, 5)`**: The basis dimension. You expect non-linear but relatively smooth thermodynamic and epidemiological curves. ACH and OA are highly non-linear, so they get 8 knots. Filtration efficiency (e.g., MERV ratings mapped to continuous 0-1 particle removal) might be a simpler saturation curve, so 5 knots prevents overfitting.
-* **No "Main Effects" Separation**: Unlike `ti()` which isolates main effects from interactions (useful for interpretability/ANOVA), `te()` includes both the main effects and the interactions. Since the goal here is pure prediction of the continuous NMB to find the supremum, `te()` is exactly what you need.
+* **`bs = c("cr", "cr", "cr")`**: We specify cubic regression splines for the marginals. `te()` constructs the 3D penalty matrix via the Kronecker product, penalizing roughness in the concentration direction independently of the coverage fraction direction.
+* **`k = c(8, 8, 5)`**: The basis dimension. Transmission dynamics are highly non-linear with respect to concentration and coverage, warranting 8 knots. Spray frequency is bounded and heavily constrained by seasonality, so 5 knots prevents overfitting.
+* **No "Main Effects" Separation**: Unlike `ti()`, `te()` includes both main effects and interactions. Since the goal is pure prediction of the continuous NMB to locate the supremum, `te()` provides exactly what is needed.
 
 ### 2. Finding the Supremum (The Optimal Strategy)
 
-Once the surface is fit, we need to find the exact multidimensional peak $\mathbf{x}^* = (x_{ACH}^*, x_{OA}^*, x_{Filter}^*)$ for that specific posterior draw.
+Once the surface is fit, we locate the multidimensional peak $\mathbf{x}^* = (x_{conc}^*, x_{cov}^*, x_{freq}^*)$ for that posterior draw.
 
 ```r
 # 1. Generate a dense, regular multidimensional prediction grid
 pred_grid <- expand.grid(
-  ach         = seq(2, 15, length.out = 50),
-  oa_fraction = seq(0.1, 1.0, length.out = 50),
-  filter_eff  = seq(0.2, 0.99, length.out = 20)
+  concentration     = seq(50, 1000, length.out = 50),
+  coverage_fraction = seq(0.1, 1.0, length.out = 50),
+  freq              = seq(1, 4, length.out = 20)
 )
 
 # 2. Predict NMB across the entire 3D continuous space
@@ -180,39 +173,31 @@ pred_grid$predicted_nmb <- predict(
 optimal_idx <- which.max(pred_grid$predicted_nmb)
 optimum_draw <- pred_grid[optimal_idx, ]
 
-# optimum_draw now contains the exact continuous configuration 
-# that maximizes INMB under this specific state of the world
-
 ```
 
 ### 3. Scaling to the Full fVoI Loop
 
-To execute the Functional VoI methodology, wrap this process inside the probabilistic loop:
+To execute the Functional VoI methodology inside the probabilistic loop:
 
 1. For $k = 1, \dots, K$ posterior draws:
 2. Generate `sim_data` for draw $k$.
 3. Fit the `gam()` with `te()`.
 4. Predict over `pred_grid`.
-5. Store the maximum NMB value (for the EVPI calculation) and the entire vector of predicted NMBs (to compute the Expected Opportunity Loss manifold).
+5. Store the maximum NMB value (for EVPI) and the entire vector of predicted NMBs (for the Expected Opportunity Loss manifold).
 
-By doing this, we replace three discrete ventilation scenarios with a $50 \times 50 \times 20$ continuous hypercube (50,000 potential configurations), allowing the fVoI algorithm to identify both the exact empirical posterior distribution of the optimal HVAC configuration, and the precise economic penalty for missing it.
-
-Here is a drafted section for your R Markdown document. It is formatted to drop cleanly into Positron, balancing the theoretical justification with the specific `mgcv` mechanics.
+This replaces discrete administrative scenarios with a $50 \times 50 \times 20$ continuous hypercube (50,000 potential intervention configurations), identifying both the exact posterior distribution of the optimal vector control strategy and the precise economic penalty for missing it.
 
 ---
 
 # Synthesizing Empirical and Simulated Data: Integrating Within-Trial CE Evidence
 
-A critical challenge when estimating continuous Net Monetary Benefit (NMB) surfaces is synthesizing disparate data generating processes. Health economic simulations (e.g., Markov models or DES) yield dense, highly uncertain parameter manifolds driven by Probabilistic Sensitivity Analysis (PSA). In contrast, empirical within-trial cost-effectiveness (CE) data provides sparse, discrete, but high-confidence anchors governed by sampling variance.
+Health economic simulations (e.g., dynamic ODE models of malaria) yield dense, highly uncertain parameter manifolds driven by Probabilistic Sensitivity Analysis (PSA). In contrast, empirical within-trial cost-effectiveness data (e.g., from massive cluster-randomised trials of next-generation insecticides) provides sparse, discrete, but high-confidence anchors governed by sampling variance.
 
-Naively pooling these datasets risks allowing the sheer volume of the synthetic data to overwhelm the empirical signal. To respect the epistemology of both sources within the Bayesian Spline Surface framework, we can approach the synthesis through three distinct `mgcv` methodologies, each representing a different assumption about the structural bias of the simulation.
+To prevent the volume of synthetic data from overwhelming the empirical signal, we synthesize these streams through three distinct `mgcv` methodologies.
 
 ### 1. Precision-Weighted Joint Modeling (Inverse-Variance Weighting)
 
-This approach treats both the trial and the simulation as independent draws from the exact same underlying continuous truth, differing only in their precision. By pooling the datasets and supplying an inverse-variance weight to the GAM, we force the fitted surface to physically pull toward the high-precision empirical trial coordinates.
-
-**Implementation:**
-Calculate the standard error of the NMB for the trial arms and the simulated points, transforming these into precision weights ($1 / \sigma^2$).
+This treats both the cluster trial and the transmission simulation as independent draws from the same continuous truth, differing only in precision. Inverse-variance weighting forces the fitted surface to anchor physically to the high-precision empirical trial coordinates.
 
 ```r
 # Synthesizing via inverse-variance weights
@@ -225,35 +210,29 @@ fit_weighted <- gam(
 
 ```
 
-* **Strengths:** Theoretically anchored in standard meta-analytic principles. It efficiently utilizes the simulated data to map the unobserved continuous space while ensuring the surface passes through the observed trial coordinates with high fidelity.
-* **Weaknesses:** It assumes the simulation possesses zero structural bias. If the simulation systematically under-predicts costs relative to the trial, pooling them—even with weights—will warp the resulting manifold.
+* **Strengths:** Anchored in standard meta-analytic principles. Effectively uses simulated data to map the unobserved continuous space between trial arms.
+* **Weaknesses:** Assumes the mathematical transmission model possesses zero structural bias.
 
 ### 2. Adaptive Smoothing Penalties (`bs = "ad"`)
 
-When trial data is superimposed onto a synthetic grid, the local density of information spikes. Standard penalized regression splines apply a uniform penalty ($\lambda$) across the entire covariate domain. Forcing uniform knots or a static penalty across regions of vastly different data density can induce Runge's phenomenon—unsupported wiggliness near the empirical data and stiff extrapolation elsewhere.
-
-**Implementation:**
-Replacing cubic regression splines (`bs = "cr"`) with adaptive smoothers (`bs = "ad"`) allows the penalty matrix to vary smoothly across the covariate space.
+Where cluster-trial data is superimposed onto a synthetic grid, information density spikes. Forcing a static penalty ($\lambda$) across regions of vastly different data density can induce Runge's phenomenon.
 
 ```r
 # Utilizing adaptive splines for heterogeneous data density
 fit_adaptive <- gam(
-  nmb ~ s(ach, bs = "ad", k = 15), 
+  nmb ~ s(concentration, bs = "ad", k = 15), 
   data = pooled_data,
   method = "REML"
 )
 
 ```
 
-* **Strengths:** Dynamically adjusts flexibility. It allows the surface to be hyper-responsive (low penalty) in the exact region where the trial data lives, while aggressively borrowing strength and smoothing (high penalty) in the purely simulated periphery.
-* **Weaknesses:** Computationally demanding. Furthermore, like precision weighting, it does not explicitly parameterize the discrepancy between the trial and the simulation.
+* **Strengths:** Dynamically adjusts flexibility. The surface is hyper-responsive exactly where the trial data lives, while aggressively borrowing strength in the purely simulated periphery.
+* **Weaknesses:** Computationally demanding and doesn't explicitly parameterize the discrepancy between the field trial and the simulation.
 
 ### 3. Hierarchical GAMs for Discrepancy Mapping
 
-The most rigorous Bayesian evidence synthesis approach acknowledges that a simulation is inherently a biased representation of reality. Rather than forcing a single surface, we use a hierarchical GAM to estimate a global functional shape alongside a smooth deviation term. This is conceptually analogous to functional discrepancy modeling in computer experiments.
-
-**Implementation:**
-Using a factor variable (`data_source`) with levels for "Trial" and "Simulation", we fit a global tensor product, plus a difference surface.
+A rigorous evidence synthesis acknowledges that an ODE simulation is inherently a biased representation of reality. A hierarchical GAM estimates a global functional shape alongside a smooth deviation term.
 
 ```r
 # Hierarchical synthesis estimating structural bias
@@ -268,5 +247,5 @@ fit_hierarchical <- gam(
 
 ```
 
-* **Strengths:** Elegantly handles structural uncertainty. The model extracts the underlying functional architecture (the nonlinear dynamics) from the dense simulation, but calibrates the absolute magnitude and intercept using the empirical trial data. It explicitly quantifies how and where the simulation diverges from reality.
-* **Weaknesses:** The difference surface (`by = data_source`) requires sufficient empirical data to identify the discrepancy. If the within-trial data is limited to a single point estimate (e.g., a single highly-controlled intervention arm against standard of care), the discrepancy surface may be poorly identified outside that narrow domain.
+* **Strengths:** Elegantly handles structural uncertainty. It extracts the non-linear dynamics from the dense simulation but calibrates the absolute magnitude using the empirical trial data—explicitly quantifying how and where the theoretical model diverges from field reality.
+* **Weaknesses:** Requires sufficient empirical data to identify the discrepancy surface. If the trial only evaluated a single coverage target, the difference surface may be poorly identified outside that domain.
