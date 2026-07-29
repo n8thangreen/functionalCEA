@@ -1,15 +1,15 @@
 ---
-
-## title: "Case Study: Malaria Intervention"
+title: "Case Study: Malaria Intervention"
 author: "Nathan Green"
 date: "`r Sys.Date()`"
 output:
-rmarkdown::html_vignette:
-code_folding: hide
+  rmarkdown::html_vignette:
+    code_folding: hide
 vignette: >
-%\VignetteIndexEntry{malaria-intervention}
-%\VignetteEngine{knitr::rmarkdown}
-%\VignetteEncoding{UTF-8}
+  %\VignetteIndexEntry{malaria-intervention}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
 
 ```{r, include = FALSE}
 knitr::opts_chunk$set(
